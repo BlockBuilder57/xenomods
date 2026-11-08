@@ -67,6 +67,19 @@ namespace {
 		}
 	};
 
+	struct SkipFoliageRendering : skylaunch::hook::Trampoline<SkipFoliageRendering> {
+		static void Hook(void* this_pointer, int number, void* MdsMdlInfoHeader, void* DrMdoCtlMpfWork, void* GCLibVtxInstans) {
+			if (!xenomods::RenderingControls::skipFoliageRendering)
+				Orig(this_pointer, number, MdsMdlInfoHeader, DrMdoCtlMpfWork, GCLibVtxInstans);
+		}
+	};
+	struct SkipFoliageRendering2 : skylaunch::hook::Trampoline<SkipFoliageRendering2> {
+		static void Hook(void* this_pointer, int number, void* MdsMdlInfoHeader, void* DrMdoCtlMpfWork, void* GCLibVtxInstans) {
+			if (!xenomods::RenderingControls::skipFoliageRendering)
+				Orig(this_pointer, number, MdsMdlInfoHeader, DrMdoCtlMpfWork, GCLibVtxInstans);
+		}
+	};
+
 #if XENOMODS_OLD_ENGINE
 	struct SkipParticleRendering : skylaunch::hook::Trampoline<SkipParticleRendering> {
 		static void Hook(void* this_pointer, void* DrDrawWorkInfoEF, int param_2, bool param_3) {
@@ -343,6 +356,7 @@ namespace xenomods {
 	float RenderingControls::shadowStrength = 1.0;
 
 	bool RenderingControls::freezeTextureStreaming = false;
+	bool RenderingControls::skipFoliageRendering = false;
 
 	const std::string toggleKey = std::string(STRINGIFY(RenderingControls)) + "_Toggles";
 
@@ -412,6 +426,7 @@ namespace xenomods {
 		ImGui::Checkbox("Skip sky dome rendering", &skipSkyDomeRendering);
 		ImGui::Checkbox("Skip fog rendering", &skipFogRendering);
 		ImGui::Checkbox("Skip depth of field rendering", &skipDepthOfFieldRendering);
+		ImGui::Checkbox("Skip foliage rendering", &skipFoliageRendering);
 #if !XENOMODS_CODENAME(bf3)
 		ImGui::Checkbox("Disable model fading", &disableModelFade);
 	#if XENOMODS_OLD_ENGINE
@@ -469,6 +484,8 @@ namespace xenomods {
 		SkipFogRendering::HookAt("_ZNK2ml8DrFogMan7isFogOnEv");
 
 		FreezeTextureStreaming::HookAt(&ml::DrResMdoTexList::texStmUpdate);
+		SkipFoliageRendering::HookAt("_ZN2ml8DrMdoCtl13mpfDrawRenderEiPKNS_16MdsMdlInfoHeaderEPNS_15DrMdoCtlMpfWorkEPN5grlib15CGLibVtxInstansE");
+		SkipFoliageRendering2::HookAt("_ZN2ml8DrMdoCtl17mpfZPrePassRenderEiPKNS_16MdsMdlInfoHeaderEPNS_15DrMdoCtlMpfWorkEPN5grlib15CGLibVtxInstansE");
 		CustomResolution::HookAt(&grlib::CGLibDisplay::resize);
 		FramebufferHook::HookAt("_ZN5grlib12CGLibDisplay14updateSignaledEv");
 #else

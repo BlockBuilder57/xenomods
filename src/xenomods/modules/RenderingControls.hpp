@@ -16,6 +16,7 @@ namespace xenomods {
 		static bool skipSkyDomeRendering;
 		static bool skipFogRendering;
 		static bool skipDepthOfFieldRendering;
+		static bool skipFoliageRendering;
 		static bool enableAutoReduction;
 		static bool disableModelFade;
 		static bool hideBloom;

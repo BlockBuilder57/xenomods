@@ -123,9 +123,35 @@ namespace ml {
 		bool isFogOn;
 	};
 
+	class DrMdoCtlMpf {
+	   public:
+		#if XENOMODS_OLD_ENGINE
+		INSERT_PADDING_BYTES(0xF8);
+		#elif XENOMODS_CODENAME(bfsw)
+		INSERT_PADDING_BYTES(0x100);
+		#endif
+		bool render;
+
+		void update();
+		void callRenderMpf();
+	};
+
+	class DrMdoCalcMpf {
+	   public:
+		void calcMpfRenderList();
+	};
+
+	class DrMdoMpfMan {
+	   public:
+		void update();
+	};
+
 	class DrMdoMat {
 	   public:
 		void setFlagWaveOn(bool on);
+	};
+
+	class DrMdoSetup {
 	};
 
 	class DrMdoShdSet {
