@@ -299,8 +299,15 @@ namespace {
 				// re-open menu if it was closed
 				if (xenomods::RenderingControls::CapParameters.WasMenuOpen && !xenomods::g_Menu->IsOpen())
 					xenomods::g_Menu->Toggle();
-				if (xenomods::RenderingControls::CapParameters.WasUIEnabled && xenomods::RenderingControls::skipUIRendering)
+				if (xenomods::RenderingControls::CapParameters.ShouldDisableUI && xenomods::RenderingControls::CapParameters.WasUIEnabled && xenomods::RenderingControls::skipUIRendering)
 					xenomods::RenderingControls::skipUIRendering = false;
+#if !XENOMODS_CODENAME(bf3)
+				auto acc = ml::ScnRenderDrSysParmAcc();
+				if (xenomods::RenderingControls::CapParameters.ShouldDisableBloom && xenomods::RenderingControls::CapParameters.WasBloomEnabled) {
+					xenomods::RenderingControls::hideBloom = false;
+					acc.setBloom(true);
+				}
+#endif
 
 				xenomods::RenderingControls::CapParameters.Reset();
 			}
@@ -330,6 +337,8 @@ namespace xenomods {
 	bool RenderingControls::skipDepthOfFieldRendering = false;
 	bool RenderingControls::enableAutoReduction = true;
 	bool RenderingControls::disableModelFade = false;
+	bool RenderingControls::hideBloom = false;
+	bool RenderingControls::hideTonemapping = false;
 
 	float RenderingControls::shadowStrength = 1.0;
 
@@ -337,17 +346,26 @@ namespace xenomods {
 
 	const std::string toggleKey = std::string(STRINGIFY(RenderingControls)) + "_Toggles";
 
-	void RenderingControls::QueueScreenshot(std::string suffix /*= ""*/, int wait_frames /*= 2*/) {
+	void RenderingControls::QueueScreenshot(std::string suffix /*= ""*/, int wait_frames /*= 4*/) {
 		CapParameters.PathSuffix = suffix;
-		CapParameters.WaitFrames = 2;
+		CapParameters.WaitFrames = wait_frames;
 		CapParameters.WasMenuOpen = g_Menu->IsOpen();
 		CapParameters.WasUIEnabled = !skipUIRendering;
+
+#if !XENOMODS_CODENAME(bf3)
+		auto acc = ml::ScnRenderDrSysParmAcc();
+		CapParameters.WasBloomEnabled = acc.isBloomOn();
+#endif
 
 		// hide menu
 		if (CapParameters.WasMenuOpen)
 			g_Menu->Toggle();
-		// disable ui rendering
-		skipUIRendering = true;
+		if (CapParameters.ShouldDisableUI)
+			skipUIRendering = true;
+#if !XENOMODS_CODENAME(bf3)
+		if (CapParameters.ShouldDisableBloom)
+			acc.setBloom(false);
+#endif
 	}
 
 	void RenderingControls::MenuSection() {
@@ -382,6 +400,7 @@ namespace xenomods {
 			QueueScreenshot();
 		ImGui::SameLine();
 		ImGui::Checkbox("Disable UI while capturing", &CapParameters.ShouldDisableUI);
+		ImGui::Checkbox("Disable bloom while capturing", &CapParameters.ShouldDisableBloom);
 		if (xenomods::version::BuildIsDebug && CapParameters.WaitFrames > 0) {
 			ImGui::Text("%d frames to cap", CapParameters.WaitFrames);
 		}
@@ -403,13 +422,12 @@ namespace xenomods {
 	#endif
 
 		auto acc = ml::ScnRenderDrSysParmAcc();
-		static bool hideBloom = false, hideTonemap = false;
 
 		ImGui::Checkbox("Hide map", &acc.drMan->hideMap);
 		if(ImGui::Checkbox("Disable bloom", &hideBloom))
 			acc.setBloom(!hideBloom);
-		if(ImGui::Checkbox("Disable tonemapping", &hideTonemap))
-			acc.setToneMap(!hideTonemap);
+		if(ImGui::Checkbox("Disable tonemapping", &hideTonemapping))
+			acc.setToneMap(!hideTonemapping);
 
 		ImGui::Checkbox("Force disable motion blur", &ForcedParameters.DisableMotionBlur);
 		ImGui::Checkbox("Force disable color filters", &ForcedParameters.DisableColorFilter);

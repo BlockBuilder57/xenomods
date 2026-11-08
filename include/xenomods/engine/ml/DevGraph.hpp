@@ -21,6 +21,8 @@ namespace ml {
 
 		static void cmdOpenDisplayList(unsigned int num);
 		static void cmdCloseDisplayList();
+
+		static void setFrameSpd(float spd);
 	};
 
 	namespace dg {

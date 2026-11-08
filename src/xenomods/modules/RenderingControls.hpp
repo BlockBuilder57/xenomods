@@ -18,6 +18,8 @@ namespace xenomods {
 		static bool skipDepthOfFieldRendering;
 		static bool enableAutoReduction;
 		static bool disableModelFade;
+		static bool hideBloom;
+		static bool hideTonemapping;
 
 		static float shadowStrength;
 
@@ -38,18 +40,25 @@ namespace xenomods {
 			int WaitFrames = -1;
 			bool WasMenuOpen = true;
 			bool WasUIEnabled = true;
+			bool WasBloomEnabled = true;
+			bool WasTonemappingEnabled = true;
+
+			// configs
 			bool ShouldDisableUI = true;
+			bool ShouldDisableBloom = true;
 
 			void Reset() {
 				WaitFrames = -1;
 				WasMenuOpen = true;
 				WasUIEnabled = true;
+				WasBloomEnabled = true;
+				WasTonemappingEnabled = true;
 				PathSuffix = "";
 			}
 		};
 		static CaptureParameters CapParameters;
 
-		static void QueueScreenshot(std::string suffix = "", int wait_frames = 2);
+		static void QueueScreenshot(std::string suffix = "", int wait_frames = 4);
 
 		static void MenuSection();
 		static void MenuToggles();

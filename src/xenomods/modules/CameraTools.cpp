@@ -633,8 +633,8 @@ namespace xenomods {
 						PanoParameters.State++;
 
 						if (PanoParameters.State >= 0 && PanoParameters.State < 6) {
-							RenderingControls::QueueScreenshot(std::format("panoramas/{{}}_{}_{}", PanoParameters.State + 1, dirNames[PanoParameters.State]), 2);
-							PanoParameters.Wait = 4;
+							RenderingControls::QueueScreenshot(std::format("panoramas/{{}}_{}_{}", PanoParameters.State + 1, dirNames[PanoParameters.State]), 3);
+							PanoParameters.Wait = 30;
 						}
 						else {
 							PanoParameters.State = -1;
