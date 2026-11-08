@@ -21,9 +21,12 @@ namespace apps {
 
 		void update();
 
-		bool setDebugPause(bool);
-		bool isDebugPause() const;
+		static bool setDebugPause(bool);
+		bool isDebugPause();
 		bool stepDebugPause();
+
+		//static ml::Applet* getApplet();
+		static ml::Scn* getScn();
 	};
 
 } // namespace apps

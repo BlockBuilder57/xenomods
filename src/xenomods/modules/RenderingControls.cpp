@@ -1,16 +1,21 @@
 #include "RenderingControls.hpp"
 
 #include "DebugStuff.hpp"
-#include "xenomods/stuff/utils/debug_util.hpp"
 #include "xenomods/engine/effect/SystemManager.hpp"
 #include "xenomods/engine/fw/Managers.hpp"
 #include "xenomods/engine/gf/MenuObject.hpp"
+#include "xenomods/engine/grlib/CGLibDisplay.hpp"
+#include "xenomods/engine/grlib/CGLibRenderTarget.hpp"
 #include "xenomods/engine/layer/LayerManager.hpp"
 #include "xenomods/engine/layer/LayerObj.hpp"
 #include "xenomods/engine/mm/mtl/PtrSingleton.hpp"
 #include "xenomods/engine/ptlib/Emitter.hpp"
 #include "xenomods/engine/ui/UIObjectAcc.hpp"
 #include "xenomods/engine/xefb/Effect.hpp"
+#include "xenomods/stuff/utils/debug_util.hpp"
+
+#define QOI_IMPLEMENTATION
+#include <qoi.h>
 
 namespace {
 
@@ -59,6 +64,19 @@ namespace {
 		static void Hook(ml::DrResMdoTexList* this_pointer) {
 			if (!xenomods::RenderingControls::freezeTextureStreaming)
 				Orig(this_pointer);
+		}
+	};
+
+	struct SkipFoliageRendering : skylaunch::hook::Trampoline<SkipFoliageRendering> {
+		static void Hook(void* this_pointer, int number, void* MdsMdlInfoHeader, void* DrMdoCtlMpfWork, void* GCLibVtxInstans) {
+			if (!xenomods::RenderingControls::skipFoliageRendering)
+				Orig(this_pointer, number, MdsMdlInfoHeader, DrMdoCtlMpfWork, GCLibVtxInstans);
+		}
+	};
+	struct SkipFoliageRendering2 : skylaunch::hook::Trampoline<SkipFoliageRendering2> {
+		static void Hook(void* this_pointer, int number, void* MdsMdlInfoHeader, void* DrMdoCtlMpfWork, void* GCLibVtxInstans) {
+			if (!xenomods::RenderingControls::skipFoliageRendering)
+				Orig(this_pointer, number, MdsMdlInfoHeader, DrMdoCtlMpfWork, GCLibVtxInstans);
 		}
 	};
 
@@ -113,7 +131,6 @@ namespace {
 
 	struct DisableFadeMode : skylaunch::hook::Trampoline<DisableFadeMode> {
 		static void Hook(gf::GfObjAcc* objAcc, bool param) {
-			//dbgutil::logStackTrace();
 			if (!xenomods::RenderingControls::disableModelFade)
 				return Orig(objAcc, param);
 			Orig(objAcc, false);
@@ -122,7 +139,6 @@ namespace {
 
 	struct DisableFadeAlpha : skylaunch::hook::Trampoline<DisableFadeAlpha> {
 		static bool Hook(gf::GfObjAcc* objAcc) {
-			//dbgutil::logStackTrace();
 			if (!xenomods::RenderingControls::disableModelFade)
 				return Orig(objAcc);
 			return false;
@@ -130,11 +146,199 @@ namespace {
 	};
 #endif
 
+#if XENOMODS_CODENAME(bfsw)
+	// hooking ml::DrMdlObj::setCallSpAlphaMode makes parts of a model fade out independently
+	struct DisableFade1DE : skylaunch::hook::Trampoline<DisableFade1DE> {
+		static void Hook(ml::DrMdlObj* mdlObj, bool param) {
+			if (!xenomods::RenderingControls::disableModelFade)
+				return Orig(mdlObj, param);
+			Orig(mdlObj, false);
+		}
+	};
+#endif
+
+	int SWIZZLE_LOOKUP[] = {
+	     0,  4,  1,  5,
+	     8, 12,  9, 13,
+	    16, 20, 17, 21,
+	    24, 28, 25, 29,
+	     2,  6,  3,  7,
+	    10, 14, 11, 15,
+	    18, 22, 19, 23,
+	    26, 30, 27, 31
+	};
+
+	const int TILE_WIDTH = 4;
+	const int TILE_HEIGHT = 8;
+
+	// adapted from XBC2ModelDecomp! jeez
+	void deswizzle(void* swizBuf, void* deswizBuf, int width, int height) {
+		if (!swizBuf || !deswizBuf) {
+			xenomods::g_Logger->LogError("Couldn't deswizzle because a buffer was missing!");
+			return;
+		}
+
+	    const int bytesPerPixel = 4;
+	    const int dataSize = width * height * bytesPerPixel;
+
+	    // these aren't really "row" or "column". I don't know what these are actually called
+	    // for the resolutions/types this uses, these are constant
+	    const int tileRowCount = 16;
+	    const int tileColumnCount = 4;
+
+	    // these loops are in proper order! don't touch them!
+
+	    int dataOrigIdx = 0;
+	    for (int tileY = 0; tileY < (height / TILE_HEIGHT) / tileRowCount; tileY++) {
+	        for (int tileX = 0; tileX < (width / TILE_WIDTH) / tileColumnCount; tileX++) {
+	            for (int curTileX = 0; curTileX < tileRowCount; curTileX++) {
+	                for (int SwizzleIndex = 0; SwizzleIndex < 32; SwizzleIndex++) {
+	                    for (int curTileY = 0; curTileY < tileColumnCount; curTileY++) {
+	                        int l = SWIZZLE_LOOKUP[SwizzleIndex];
+
+	                        int deswizzledHeight = (tileY * tileRowCount + curTileX) * TILE_HEIGHT + (l / TILE_WIDTH);
+	                        int deswizzledWidth = (tileX * bytesPerPixel + (l % TILE_WIDTH)) * tileColumnCount + curTileY;
+	                        // bytesPerPixel above may be wrong, was 4
+
+	                        int destIdx = bytesPerPixel * (deswizzledHeight * width + deswizzledWidth);
+
+	                    	if (destIdx > dataSize || dataOrigIdx > dataSize) {
+	                    		xenomods::g_Logger->LogError("Tried to deswizzle out of bounds, something's wrong");
+	                    		return;
+	                    	}
+
+	                    	memcpy(deswizBuf + destIdx, swizBuf + dataOrigIdx, bytesPerPixel);
+	                        dataOrigIdx += bytesPerPixel;
+	                    }
+	                }
+	            }
+	        }
+	    }
+	}
+
+#if !XENOMODS_CODENAME(bf3)
+	struct CustomResolution : skylaunch::hook::Trampoline<CustomResolution> {
+		static void Hook(void* this_pointer, int w, int h) {
+			Orig(this_pointer, xenomods::GetState().config.customRes[0], xenomods::GetState().config.customRes[1]);
+		}
+	};
+
+	struct FramebufferHook : skylaunch::hook::Trampoline<FramebufferHook> {
+		static void Hook(grlib::CGLibDisplay* this_pointer, void* NVNqueue) {
+			Orig(this_pointer, NVNqueue);
+
+			auto& capParam = xenomods::RenderingControls::CapParameters;
+
+			if (capParam.WaitFrames == 0) {
+				std::size_t storageSize = this_pointer->rtRender0.textureBuf.storageSize;
+				void* storageBuf = this_pointer->rtRender0.textureBuf.storageBuffer;
+
+				//xenomods::g_Logger->LogDebug("0x{:x} at {}, format {:x}", storageSize, this_pointer->rtRender0.textureBuf.storageBuffer, this_pointer->rtRender0.textureBuf.grlSurfaceFormat);
+				//dbgutil::dumpMemory(this_pointer->rtRender0.textureBuf.storageBuffer, storageSize, "renderTarget0.dump");
+
+				// we have to do the actual dumping here
+
+				std::string filename = capParam.PathSuffix;
+				std::string path = "";
+				{
+					bool shouldMakeTimestamp = filename.empty() || filename.find_first_of("{}") != 0;
+
+					if (shouldMakeTimestamp) {
+						// see MenuLog::SaveToFile for notes about this timestamp nonsense
+						nn::time::PosixTime time {};
+						nn::time::StandardUserSystemClock::GetCurrentTime(&time);
+						std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds> tp { std::chrono::seconds { time.time } };
+						std::string timestamp = std::format("{:%F-%H-%M-%S}", tp);
+
+						xenomods::StringReplace(filename, "{}", timestamp);
+					}
+
+					// append extension
+					switch (xenomods::GetState().config.captureFormat) {
+						case 0:
+						default:
+							filename += ".data";
+							break;
+						case 1:
+							filename += ".qoi";
+							break;
+					}
+
+					path = XENOMODS_CONFIG_PATH "/screenshots/" + filename;
+				}
+
+				void* deswizBuf = static_cast<char*>(malloc(storageSize));
+				memset(deswizBuf, 0, storageSize);
+
+				unsigned int* res = &xenomods::GetState().config.customRes[0];
+
+				deswizzle(storageBuf, deswizBuf, res[0], res[1]);
+
+				// (imgui_xeno? ImGui?) writes alpha values, we don't want those
+				for (int i = 0; i < storageSize; i += 4) {
+					static_cast<uint8_t*>(deswizBuf)[i+3] = 255;
+				}
+
+				qoi_desc qoiDesc = {
+					.width = res[0],
+					.height = res[1],
+					.channels = 4,
+					.colorspace = QOI_SRGB
+				};
+				int qoiSize = 0;
+				void* qoiBuf = qoi_encode(deswizBuf, &qoiDesc, &qoiSize);
+
+				free(deswizBuf);
+
+				if(!xenomods::NnFile::Preallocate(path, qoiSize)) {
+					xenomods::g_Logger->LogError("Couldn't create/preallocate screenshot \"{}\"", path);
+					return;
+				}
+
+				xenomods::NnFile file(path, nn::fs::OpenMode_Write);
+
+				if(!file) {
+					xenomods::g_Logger->LogError("Couldn't open screenshot \"{}\"", path);
+				} else {
+					file.Write(qoiBuf, qoiSize);
+				}
+				file.Flush();
+				file.Close();
+
+				free(qoiBuf);
+
+				xenomods::g_Logger->LogDebug("Saved screenshot as \"{}\"", filename);
+
+				// re-open menu if it was closed
+				if (xenomods::RenderingControls::CapParameters.WasMenuOpen && !xenomods::g_Menu->IsOpen())
+					xenomods::g_Menu->Toggle();
+				if (xenomods::RenderingControls::CapParameters.ShouldDisableUI && xenomods::RenderingControls::CapParameters.WasUIEnabled && xenomods::RenderingControls::skipUIRendering)
+					xenomods::RenderingControls::skipUIRendering = false;
+#if !XENOMODS_CODENAME(bf3)
+				auto acc = ml::ScnRenderDrSysParmAcc();
+				if (xenomods::RenderingControls::CapParameters.ShouldDisableBloom && xenomods::RenderingControls::CapParameters.WasBloomEnabled) {
+					xenomods::RenderingControls::hideBloom = false;
+					acc.setBloom(true);
+				}
+#endif
+
+				xenomods::RenderingControls::CapParameters.Reset();
+			}
+			else {
+				xenomods::RenderingControls::CapParameters.WaitFrames--;
+				if (xenomods::RenderingControls::CapParameters.WaitFrames < -1)
+					xenomods::RenderingControls::CapParameters.WaitFrames = -1;
+			}
+		}
+	};
+	#endif
+
 } // namespace
 
 namespace xenomods {
 
 	RenderingControls::ForcedRenderParameters RenderingControls::ForcedParameters = {};
+	RenderingControls::CaptureParameters RenderingControls::CapParameters = {};
 
 	bool RenderingControls::straightenFont = false;
 	bool RenderingControls::skipUIRendering = false;
@@ -146,12 +350,37 @@ namespace xenomods {
 	bool RenderingControls::skipDepthOfFieldRendering = false;
 	bool RenderingControls::enableAutoReduction = true;
 	bool RenderingControls::disableModelFade = false;
+	bool RenderingControls::hideBloom = false;
+	bool RenderingControls::hideTonemapping = false;
 
 	float RenderingControls::shadowStrength = 1.0;
 
 	bool RenderingControls::freezeTextureStreaming = false;
+	bool RenderingControls::skipFoliageRendering = false;
 
 	const std::string toggleKey = std::string(STRINGIFY(RenderingControls)) + "_Toggles";
+
+	void RenderingControls::QueueScreenshot(std::string suffix /*= ""*/, int wait_frames /*= 4*/) {
+		CapParameters.PathSuffix = suffix;
+		CapParameters.WaitFrames = wait_frames;
+		CapParameters.WasMenuOpen = g_Menu->IsOpen();
+		CapParameters.WasUIEnabled = !skipUIRendering;
+
+#if !XENOMODS_CODENAME(bf3)
+		auto acc = ml::ScnRenderDrSysParmAcc();
+		CapParameters.WasBloomEnabled = acc.isBloomOn();
+#endif
+
+		// hide menu
+		if (CapParameters.WasMenuOpen)
+			g_Menu->Toggle();
+		if (CapParameters.ShouldDisableUI)
+			skipUIRendering = true;
+#if !XENOMODS_CODENAME(bf3)
+		if (CapParameters.ShouldDisableBloom)
+			acc.setBloom(false);
+#endif
+	}
 
 	void RenderingControls::MenuSection() {
 #if XENOMODS_OLD_ENGINE
@@ -180,6 +409,15 @@ namespace xenomods {
 
 		ImGui::Checkbox("Freeze texture streaming", &freezeTextureStreaming);
 #endif
+
+		if (ImGui::Button("Queue screenshot"))
+			QueueScreenshot();
+		ImGui::SameLine();
+		ImGui::Checkbox("Disable UI while capturing", &CapParameters.ShouldDisableUI);
+		ImGui::Checkbox("Disable bloom while capturing", &CapParameters.ShouldDisableBloom);
+		if (xenomods::version::BuildIsDebug && CapParameters.WaitFrames > 0) {
+			ImGui::Text("%d frames to cap", CapParameters.WaitFrames);
+		}
 	}
 
 	void RenderingControls::MenuToggles() {
@@ -188,23 +426,23 @@ namespace xenomods {
 		ImGui::Checkbox("Skip sky dome rendering", &skipSkyDomeRendering);
 		ImGui::Checkbox("Skip fog rendering", &skipFogRendering);
 		ImGui::Checkbox("Skip depth of field rendering", &skipDepthOfFieldRendering);
+		ImGui::Checkbox("Skip foliage rendering", &skipFoliageRendering);
 #if !XENOMODS_CODENAME(bf3)
+		ImGui::Checkbox("Disable model fading", &disableModelFade);
 	#if XENOMODS_OLD_ENGINE
 		ImGui::Checkbox("Skip particle+overlay rendering", &skipParticleRendering);
-		ImGui::Checkbox("Disable model fading", &disableModelFade);
 	#else
 		ImGui::Checkbox("Skip particle rendering", &skipParticleRendering);
 		ImGui::Checkbox("Skip overlay rendering", &skipOverlayRendering);
 	#endif
 
 		auto acc = ml::ScnRenderDrSysParmAcc();
-		static bool hideBloom = false, hideTonemap = false;
 
 		ImGui::Checkbox("Hide map", &acc.drMan->hideMap);
 		if(ImGui::Checkbox("Disable bloom", &hideBloom))
 			acc.setBloom(!hideBloom);
-		if(ImGui::Checkbox("Disable tonemapping", &hideTonemap))
-			acc.setToneMap(!hideTonemap);
+		if(ImGui::Checkbox("Disable tonemapping", &hideTonemapping))
+			acc.setToneMap(!hideTonemapping);
 
 		ImGui::Checkbox("Force disable motion blur", &ForcedParameters.DisableMotionBlur);
 		ImGui::Checkbox("Force disable color filters", &ForcedParameters.DisableColorFilter);
@@ -246,6 +484,10 @@ namespace xenomods {
 		SkipFogRendering::HookAt("_ZNK2ml8DrFogMan7isFogOnEv");
 
 		FreezeTextureStreaming::HookAt(&ml::DrResMdoTexList::texStmUpdate);
+		SkipFoliageRendering::HookAt("_ZN2ml8DrMdoCtl13mpfDrawRenderEiPKNS_16MdsMdlInfoHeaderEPNS_15DrMdoCtlMpfWorkEPN5grlib15CGLibVtxInstansE");
+		SkipFoliageRendering2::HookAt("_ZN2ml8DrMdoCtl17mpfZPrePassRenderEiPKNS_16MdsMdlInfoHeaderEPNS_15DrMdoCtlMpfWorkEPN5grlib15CGLibVtxInstansE");
+		CustomResolution::HookAt(&grlib::CGLibDisplay::resize);
+		FramebufferHook::HookAt("_ZN5grlib12CGLibDisplay14updateSignaledEv");
 #else
 		// all here match up to the symbols up above
 		// Layer2 is an unnamed function immediately next to the normal finalRender.
@@ -290,6 +532,7 @@ namespace xenomods {
 		DisableFadeAlpha::HookAt("_ZNK2gf8GfObjAcc17isCameraFadeAllOKEv");
 #elif XENOMODS_CODENAME(bfsw)
 		SkipParticleRendering::HookAt("_ZN4xefb14CEParticlelist4drawEPNS_5CEResE");
+		DisableFade1DE::HookAt("_ZN2ml8DrMdlObj18setCallSpAlphaModeEb");
 #endif
 
 		auto modules = g_Menu->FindSection("modules");

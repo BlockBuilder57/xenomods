@@ -95,6 +95,8 @@ namespace ml {
 
 		void setDebDraw(SCNCAM cam, SCNPRIO_CB prio);
 		bool enableScnDebug(bool nuts);
+
+		bool setPause(bool);
 	};
 
 	class ScnRenderDrSysParmAcc {

@@ -15,6 +15,9 @@ namespace ml {
 		// Torna 1.0.0 - Jul 18 2018 20:09:03
 		// DE 1.1.2    - Rev.68319 ms.6035
 		static mm::mtl::FixStr<128>* getBuildRevision();
+
+		static float setUpdateSec(float sec);
+		static float setUpdateRatio(float ratio);
 	};
 
 }

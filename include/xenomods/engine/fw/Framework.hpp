@@ -24,6 +24,9 @@ namespace fw {
 
 		static void setUpdateSpeed(float speed);
 
+		static void setPause(bool pause);
+		static bool isPause();
+
 		static UpdateInfo* getUpdateInfo();
 
 		void update();

@@ -66,6 +66,7 @@ Landmark ids can be found [here](https://xenobladedata.github.io/xb2/bdat/common
 | Skip fog rendering              | Disables rendering of the fog. For some reason, this also includes the sky dome.                                                                             | false   |
 | Skip depth of field rendering   | Skips rendering the depth of field/distance blur effect.                                                                                                     | false   |
 | Skip particle+overlay rendering | Skips rendering particle effects as well as any screen overlay effects, like visions.                                                                        | false   |
+| Skip foliage rendering | Skips rendering foliage. Most of this is the grass and pebbles on the ground.                                                                        | false   |
 | Hide map                        | Hides rendering of the map geometry. Props are included, but any interactable objects or cutscene props remain.                                              | false   |
 | Disable bloom                   | Disables the bloom effect.                                                                                                                                   | false   |
 | Disable tonemapping             | Disables tonemapping. This simulates what eyes do when entering dark areas. As a result, turning this off makes many scenes dark (sometimes to cool effect!) | false   |
